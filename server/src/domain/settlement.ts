@@ -57,7 +57,7 @@ function classDay(paid: string, weekday?: number) {
 }
 export function settle(db: Db, month: string): SettlementLine[] {
   const ins = db.prepare('select id, name, settlement_type, ratio_instructor, per_session_fee from instructors').all() as any[];
-  const courses = new Map((db.prepare('select id, name, weekday, start_time, settlement_type, ratio_instructor, per_session_fee, bonus_from, bonus_per_head from courses').all() as any[]).map((c) => [c.id, c]));
+  const courses = new Map((db.prepare('select id, name, note, weekday, start_time, settlement_type, ratio_instructor, per_session_fee, bonus_from, bonus_per_head from courses').all() as any[]).map((c) => [c.id, c]));
   const att = db.prepare(`select a.instructor_id, a.course_id, a.attended_on, a.attended_at, p.kind, p.price, p.total_count, pr.attend_bonus bonus, m.name member from attendances a join passes p on p.id=a.pass_id left join products pr on pr.id=p.product_id left join members m on m.id=a.member_id
     where a.cancelled_at is null and a.attended_on like ? order by a.attended_at`).all(month + '-%') as any[];
   const drops = dropIns(db, month);
@@ -97,7 +97,7 @@ export function settle(db: Db, month: string): SettlementLine[] {
       if (hb) for (const d of dayLines) { const over = Math.max(0, d.heads - hb.from + 1); if (over) d.over = over; }
       const headBonus = hb ? dayLines.reduce((n, d) => n + (d.over ?? 0), 0) * hb.per : 0;
       const instructorPay = (terms.type === 'RATIO' ? Math.round((revenue * terms.ratioInstructor) / 100) : sessions * terms.perSessionFee) + bonus + headBonus;
-      return { courseId, name: c?.name ?? '', weekday: c?.weekday ?? 0, startTime: c?.start_time ?? '', custom: fee != null || !!c?.settlement_type, ...(isSub ? { sub: true } : {}), ...(hb ? { headBonus, bonusFrom: hb.from, bonusPerHead: hb.per } : {}), ...terms, sessions, heads: all.length, revenue, instructorPay, bonus,
+      return { courseId, name: (/warm\s*-?\s*up/i.test(c?.note ?? '') ? c?.note : c?.name) ?? '', weekday: c?.weekday ?? 0, startTime: c?.start_time ?? '', custom: fee != null || !!c?.settlement_type, ...(isSub ? { sub: true } : {}), ...(hb ? { headBonus, bonusFrom: hb.from, bonusPerHead: hb.per } : {}), ...terms, sessions, heads: all.length, revenue, instructorPay, bonus,
         proTickets: all.filter((p) => p.kind === 'PERIOD').length, dropIns: all.filter((p) => p.kind === 'DROP_IN').length, days: dayLines };
     }).sort((a, b) => a.weekday - b.weekday || a.startTime.localeCompare(b.startTime) || Number(!!a.sub) - Number(!!b.sub));
     // 추가 페이(웜업 등): 메모별 한 줄, 날짜마다 1타임, 금액은 적은 그대로 더한다(매출 0, 학원 몫에서 빼지 않는다)

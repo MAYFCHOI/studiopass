@@ -3,6 +3,7 @@ import dayjs from 'dayjs';
 import { useStore } from '../store';
 import type { SettlementLine, SettlementDetail, SettlementCourse, Substitution, ExtraPay } from '../types';
 import { won } from '../lib/util';
+import { courseName } from '../lib/labels';
 import { downloadXlsx } from '../lib/excel';
 import { Icon } from '../components/Icon';
 import { toast } from '../components/Toast';
@@ -127,7 +128,7 @@ export default function Settlement() {
             {subs.map((x) => { const c = s.courses.find((y) => y.id === x.courseId); const who = s.instructors.find((i) => i.id === x.instructorId)?.name ?? '?'; const orig = s.instructors.find((i) => i.id === c?.instructorId)?.name;
               return (
                 <div className="row" key={x.id}>
-                  <div className="main"><div className="t">{dayjs(x.date).format('M/D (dd)')} {c ? `${c.startTime} ${c.name}` : '지운 수업'}</div><div className="d">{orig ? `${orig} → ` : ''}{who}{x.fee != null ? ` · 1타임 ${won(x.fee)}` : ''}</div></div>
+                  <div className="main"><div className="t">{dayjs(x.date).format('M/D (dd)')} {c ? `${c.startTime} ${courseName(c)}` : '지운 수업'}</div><div className="d">{orig ? `${orig} → ` : ''}{who}{x.fee != null ? ` · 1타임 ${won(x.fee)}` : ''}</div></div>
                   <div className="right"><button className="chip" onClick={() => { if (confirm('이 대강을 지울까요? 그 날은 원래 강사 정산으로 돌아가요.')) void s.removeSubstitution(x.id).then(() => { setSubsKey((n) => n + 1); toast('지웠어요'); }, () => {}); }}>지우기</button></div>
                 </div>
               ); })}
