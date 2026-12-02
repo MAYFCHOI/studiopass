@@ -101,10 +101,10 @@ export default function Payments({ go }: { go: (t: Tab, arg?: string) => void })
 
   /** 회원은 연결됐는데 수강권이 없는 결제: 키오스크 상품명이 어떤 수강권 상품과도 맞지 않았다. */
   const noPass = (p: Payment) => p.status === 'APPROVED' && !!p.memberId && !p.passId && !passlessPayment(s, p.productName);
-  /** 원데이 결제: 회원 연결 없이 이름만 적으면 끝. 회원에게 연결했다면 보통 결제처럼 수강권이 있어야 한다. */
+  /** 원데이 결제: 회원 연결 없이 이름만 적으면 끝. 회원에게 연결했으면 그것으로 끝(원데이는 수강권이 안 생기고 그 수업 강사에게 정산된다). */
   /** 이름은 적었어도 수업이 없어 강사 정산에 안 들어가는 원데이(웜업 등) */
   const noCourse = (p: Payment) => needsCourse(s, p) && !p.courseId;
-  const dropOpen = (p: Payment) => !!p.dropIn && p.status === 'APPROVED' && (p.memberId ? !p.passId : (!p.payerName || noCourse(p)));
+  const dropOpen = (p: Payment) => !!p.dropIn && p.status === 'APPROVED' && (p.memberId ? noPass(p) : (!p.payerName || noCourse(p)));
   const queue = s.payments.filter((p) => !!p.review || (p.status === 'APPROVED' && (p.dropIn ? dropOpen(p) : (!p.memberId || !p.passId)))).sort((a, b) => b.paidAt.localeCompare(a.paidAt));
   const all = [...s.payments].sort((a, b) => b.paidAt.localeCompare(a.paidAt));
   const months = [...new Set([dayjs().format('YYYY-MM'), ...all.map((p) => dayjs(p.paidAt).format('YYYY-MM'))])].sort().reverse();
