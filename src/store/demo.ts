@@ -288,6 +288,15 @@ export function createDemoStore(): UseBoundStore<StoreApi<Store>> {
           },
           assignPayment: async (paymentId, memberId) => assign(paymentId, memberId),
           cancelPayment: async (paymentId) => cancelSync(paymentId),
+          unassignPayment: async (paymentId) => {
+            const s = get(); const pay = s.payments.find((p) => p.id === paymentId);
+            if (!pay?.memberId) return { ok: true };
+            const mine = s.passes.filter((x) => x.paymentId === paymentId || x.id === pay.passId).map((x) => x.id);
+            const used = s.attendances.filter((a) => mine.includes(a.passId) && !a.cancelledAt).length;
+            if (used) return { ok: false, used };
+            set({ passes: s.passes.filter((x) => !mine.includes(x.id)), payments: s.payments.map((p) => (p.id === paymentId ? { ...p, memberId: undefined, passId: undefined } : p)) });
+            return { ok: true };
+          },
           activePasses: (memberId) => activePassesOf(get().passes, memberId),
           attend: async ({ qr, memberId, courseId }) => {
             const id = qr !== undefined ? parseQr(qr) : memberId;

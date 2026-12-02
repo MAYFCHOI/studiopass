@@ -247,6 +247,8 @@ export interface Actions {
   /** 회원 상세용 전체 기록(서버: bootstrap 의 62일 창 밖까지) */
   memberHistory(memberId: string): Promise<MemberHistory>;
   cancelPayment(paymentId: string): Promise<{ ok: true } | { ok: false; used: number }>;
+  /** 잘못 연결한 회원 풀기. 수강권을 출석에 썼으면 실패(used). */
+  unassignPayment(paymentId: string): Promise<{ ok: true } | { ok: false; used: number }>;
   /** 원장만: 직접 넣은 결제(현금·이체) 고치기. 상품·받은 날이 바뀌면 수강권을 다시 만든다(출석했으면 PASS_IN_USE) */
   editPayment(paymentId: string, patch: PaymentPatch): Promise<{ ok: true } | { ok: false; error: string; used: number }>;
   /** 원장만: 그 달(KST) 승인 결제 합계 */

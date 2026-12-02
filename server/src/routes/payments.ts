@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { newId, nowIso, normalizePhone } from '../util.js';
 import { audit } from '../audit.js';
-import { type PaymentInput, ingestPayments, isDropIn, assignPayment, cancelPayment, linkRefund, clearReview, setPayerName, revertBatch, editPayment, PassInUseError, AssignError } from '../domain/payments.js';
+import { type PaymentInput, ingestPayments, isDropIn, assignPayment, unassignPayment, cancelPayment, linkRefund, clearReview, setPayerName, revertBatch, editPayment, PassInUseError, AssignError } from '../domain/payments.js';
 import { idemKey, idemGet, idemPut } from '../idempotency.js';
 import { toPayment } from '../serialize.js';
 import { passNotifier } from '../notify/link.js';
@@ -89,6 +89,16 @@ export function paymentRoutes(d: Deps) {
     if (isErased(db, b.memberId)) return c.json({ error: 'ERASED' }, 409);
     try { return c.json(assignPayment(db, id, b.memberId, c.get('me').staffId, onPass)); } catch (e) {
       if (e instanceof AssignError) return c.json({ error: e.code }, 409);
+      if (e instanceof PassInUseError) return c.json({ error: 'PASS_IN_USE', used: e.used }, 409);
+      throw e;
+    }
+  });
+
+  // 잘못 연결한 회원 풀기(수강권을 출석에 썼으면 409)
+  r.post('/payments/:id/unassign', (c) => {
+    const id = c.req.param('id');
+    if (!db.prepare('select 1 from payments where id=?').get(id)) return notFound(c);
+    try { return unassignPayment(db, id, c.get('me').staffId) ? c.json({ ok: true }) : bad(c); } catch (e) {
       if (e instanceof PassInUseError) return c.json({ error: 'PASS_IN_USE', used: e.used }, 409);
       throw e;
     }

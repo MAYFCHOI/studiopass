@@ -236,6 +236,24 @@ it('a 1 TICKET in a combo makes no member pass and settles as a drop-in of its c
   expect(db.prepare("select count(*) n from passes where id='old_t'").get()).toEqual({ n: 0 });
 });
 
+it('unassigns a wrongly linked member: drop-in goes back to the queue, unused passes go, used ones block', async () => {
+  db.prepare("insert or ignore into products(id,name,course_id,pass_kind,count,period_days,price,drop_in) values('p_warm','WARM UP TRAINING',null,'COUNT',1,6,30000,1)").run();
+  const reg = db.prepare("select id, name, price from products where drop_in=0 and pass_kind='COUNT' and price>0 limit 1").get() as { id: string; name: string; price: number };
+  const m = await member();
+  await post('/payments/import', { rows: [{ source: 'KIOSK', externalId: 'u1', paidAt: '2026-12-02T08:45:33Z', amount: 30000, productName: 'WARM UP     TRAINING' }, { source: 'KIOSK', externalId: 'u2', paidAt: '2026-12-02T08:46:00Z', amount: reg.price, productName: reg.name }] });
+  const [w, r] = ['u1', 'u2'].map((x) => (db.prepare('select id from payments where external_id=?').get(x) as { id: string }).id);
+  await post(`/payments/${w}/assign`, { memberId: m }); await post(`/payments/${r}/assign`, { memberId: m });
+  expect((await post(`/payments/${w}/unassign`)).status).toBe(200);
+  expect(db.prepare('select member_id, pass_id from payments where id=?').get(w)).toEqual({ member_id: null, pass_id: null });
+  const pass = (db.prepare('select pass_id from payments where id=?').get(r) as { pass_id: string }).pass_id;
+  db.prepare("insert into attendances(id,member_id,pass_id,course_id,instructor_id,attended_on,attended_at) select 'att_u',?,?,c.id,c.instructor_id,'2026-12-02','2026-12-02T10:00:00Z' from courses c limit 1").run(m, pass);
+  expect((await post(`/payments/${r}/unassign`)).status).toBe(409);
+  db.prepare("delete from attendances where id='att_u'").run();
+  expect((await post(`/payments/${r}/unassign`)).status).toBe(200);
+  expect(db.prepare('select count(*) n from passes where payment_id=?').get(r)).toEqual({ n: 0 });
+  expect(db.prepare("select count(*) n from audit_log where action='payment.unassign'").get()).toEqual({ n: 2 });
+});
+
 it('head bonus adds per head from the N-th person on a per-session class', async () => {
   const warmId = (db.prepare("select id from courses where weekday=3 and note='WarmUp Training'").get() as { id: string }).id;
   const cur = await (await req('/bootstrap', {}, o)).json();

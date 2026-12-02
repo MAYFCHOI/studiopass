@@ -123,6 +123,14 @@ export default function Payments({ go }: { go: (t: Tab, arg?: string) => void })
     const c = s.courses.find((x) => x.id === dropCourse);
     toast(needsCourse(s, p) && c ? `${n} 님 원데이 · ${courseTitle(s, c)} 수업으로 적었어요` : `${n} 님 원데이로 적었어요`); closeAssign();
   });
+  /** 잘못 연결한 회원 풀기: 안 쓴 수강권은 같이 없어지고, 결제는 연결 전(확인 필요)으로 돌아간다. */
+  const unlink = (p: Payment) => run(async () => {
+    const who = name(p.memberId) ?? '회원';
+    if (!confirm(`${who} 님 연결을 풀까요? 이 결제로 생긴 수강권(안 쓴 것)도 같이 없어지고, 결제는 확인 필요로 돌아가요.`)) return;
+    const r = await s.unassignPayment(p.id);
+    if (r.ok) { toast(`${who} 님 연결을 풀었어요`); closeAssign(); return; }
+    toast(`이 수강권으로 출석 ${r.used}회가 있어서 풀 수 없어요. 출석을 먼저 취소해 주세요`);
+  });
   const pick = (p: Payment, memberId: string, who: string) => run(async () => {
     const r = await s.assignPayment(p.id, memberId).catch(() => null);
     if (!r) return;
@@ -250,6 +258,7 @@ export default function Payments({ go }: { go: (t: Tab, arg?: string) => void })
               </button>
             ))}
           </div>
+          {assign.memberId && <button className="btn sm ghost" style={{ marginTop: 10 }} disabled={busy} onClick={() => { void unlink(assign); }}>{name(assign.memberId) ?? '회원'} 님 연결 풀기 (잘못 연결했을 때)</button>}
           {owner && !assign.memberId && (assign.payerName || assign.payerPhone) && (!payerErase
             ? <button className="btn sm ghost" style={{ marginTop: 10 }} onClick={() => setPayerErase(true)}>결제자 정보 삭제</button>
             : <div className="notice" role="alertdialog" aria-label="결제자 정보 삭제 확인">

@@ -129,6 +129,21 @@ export function assignPayment(db: Db, paymentId: string, memberId: string, staff
   })();
 }
 
+/** 회원 연결 풀기(인포가 잘못 연결했을 때). 수강권이 출석에 쓰였으면 막는다. 안 쓴 수강권은 지운다. */
+export function unassignPayment(db: Db, paymentId: string, staffId: string | null) {
+  return db.transaction(() => {
+    const p = db.prepare('select id, member_id, pass_id from payments where id=?').get(paymentId) as { id: string; member_id: string | null; pass_id: string | null } | undefined;
+    if (!p || !p.member_id) return false;
+    const passes = p.pass_id ? paymentPasses(db, p.id, p.pass_id) : (db.prepare('select id from passes where payment_id=?').all(p.id) as { id: string }[]).map((x) => x.id);
+    const used = passes.reduce((n, id) => n + (db.prepare('select count(*) n from attendances where pass_id=? and cancelled_at is null').get(id) as { n: number }).n, 0);
+    if (used > 0) throw new PassInUseError(used);
+    for (const id of passes) { db.prepare('delete from attendances where pass_id=?').run(id); db.prepare('delete from passes where id=?').run(id); }
+    db.prepare('update payments set member_id=null, pass_id=null where id=?').run(p.id);
+    audit(db, staffId, 'payment.unassign', 'payment', p.id, { from: p.member_id, removedPasses: passes });
+    return true;
+  })();
+}
+
 export type IngestResult = { added: number; dup: number; matched: number; cancelled: number; cancelFailed: number; refundUnmatched: number; refundSuggested: number; batchId: string; dupBatches: { batchId: string; count: number }[] };
 
 /**

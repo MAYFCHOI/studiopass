@@ -166,6 +166,10 @@ export function createRemoteStore(): UseBoundStore<StoreApi<Store>> {
         if (r.ok) return { ok: true, passId: r.r.passId ?? undefined, moved: r.r.moved };
         return { ok: false, error: (r.error === 'PASS_IN_USE' || r.error === 'PAYMENT_CANCELLED' || r.error === 'ERASED' ? r.error : 'PAYMENT_CANCELLED'), used: r.used };
       },
+      unassignPayment: async (paymentId) => {
+        const r = await mutate409(`/payments/${paymentId}/unassign`, { method: 'POST' });
+        return r.ok ? { ok: true } : { ok: false, used: r.used };
+      },
       cancelPayment: async (paymentId) => {
         const r = await mutate409(`/payments/${paymentId}/cancel`, { method: 'POST' });
         return r.ok ? { ok: true } : { ok: false, used: r.used };
