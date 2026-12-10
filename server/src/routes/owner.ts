@@ -108,7 +108,7 @@ export function ownerRoutes(d: Deps) {
     const id = c.req.param('id');
     const cur = db.prepare('select deleted_at from courses where id=?').get(id) as { deleted_at: string | null } | undefined;
     if (!cur) return notFound(c);
-    const products = (db.prepare('select count(*) n from products where course_id=? and active=1').get(id) as { n: number }).n;
+    const products = (db.prepare('select count(*) n from products where (course_id=? or exists (select 1 from json_each(products.course_ids) j where j.value=?)) and active=1').get(id, id) as { n: number }).n;
     if (products > 0) return c.json({ error: 'PRODUCTS', count: products }, 409);
     db.transaction(() => {
       db.prepare('update courses set active=0, deleted_at=coalesce(deleted_at, ?) where id=?').run(new Date().toISOString(), id);
@@ -160,12 +160,16 @@ export function ownerRoutes(d: Deps) {
     if (!str(v.name) || !maxLen(v.name, LIMITS.productName) || !optStr(v.courseId) || !['COUNT', 'PERIOD'].includes(v.passKind) || !int(v.count, 1) || !int(v.periodDays, 1) || !int(v.price) || !bool(v.active) || !bool(v.dropIn)) return bad(c);
     if (v.attendBonus != null && !int(v.attendBonus)) return bad(c);
     if (v.courseId && !db.prepare('select 1 from courses where id=?').get(v.courseId)) return bad(c);
+    // 수업 여러 개: 하나면 course_id 로, 둘 이상이면 course_ids 로. course_id 가 정해져 있으면 그게 이긴다
+    if (v.courseIds != null && (!Array.isArray(v.courseIds) || v.courseIds.length > 20 || !v.courseIds.every((x: unknown) => str(x) && db.prepare('select 1 from courses where id=?').get(x)))) return bad(c);
+    let ids: string[] = v.courseId || v.passKind !== 'COUNT' ? [] : [...new Set<string>(v.courseIds ?? [])];
+    if (ids.length === 1) { v.courseId = ids[0]; ids = []; }
     const clash = db.prepare('select id from products where name=? and id<>?').get(v.name.trim(), id);
     if (clash) return c.json({ error: 'DUPLICATE_NAME' }, 409);
     // Ruling 7: an owner saving any product means prices are no longer the seeded samples.
     db.transaction(() => {
-      db.prepare('insert into products(id,name,course_id,pass_kind,count,period_days,price,active,drop_in,attend_bonus) values(?,?,?,?,?,?,?,?,?,?) on conflict(id) do update set name=excluded.name, course_id=excluded.course_id, pass_kind=excluded.pass_kind, count=excluded.count, period_days=excluded.period_days, price=excluded.price, active=excluded.active, drop_in=excluded.drop_in, attend_bonus=excluded.attend_bonus')
-        .run(id, v.name.trim(), v.courseId ?? null, v.passKind, v.count, v.periodDays, v.price, v.active === false ? 0 : 1, v.dropIn === true ? 1 : 0, v.attendBonus || null);
+      db.prepare('insert into products(id,name,course_id,course_ids,pass_kind,count,period_days,price,active,drop_in,attend_bonus) values(?,?,?,?,?,?,?,?,?,?,?) on conflict(id) do update set name=excluded.name, course_id=excluded.course_id, course_ids=excluded.course_ids, pass_kind=excluded.pass_kind, count=excluded.count, period_days=excluded.period_days, price=excluded.price, active=excluded.active, drop_in=excluded.drop_in, attend_bonus=excluded.attend_bonus')
+        .run(id, v.name.trim(), v.courseId ?? null, ids.length ? JSON.stringify(ids) : null, v.passKind, v.count, v.periodDays, v.price, v.active === false ? 0 : 1, v.dropIn === true ? 1 : 0, v.attendBonus || null);
       db.prepare("insert into settings(key,value) values('needs_real_prices','0') on conflict(key) do update set value='0'").run();
       audit(db, c.get('me').staffId, cur ? 'product.update' : 'product.create', 'product', id, b);
       if (v.dropIn === true && v.active !== false) markDropInPayments(db, id);

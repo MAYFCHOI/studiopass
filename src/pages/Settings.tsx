@@ -120,7 +120,7 @@ export default function Settings() {
       <div className="list">
         {s.products.map((p) => (
           <button className="row" key={p.id} style={off(p) ? { opacity: .6 } : undefined} onClick={() => setEdit({ kind: 'product', v: { ...p } })}>
-            <div className="main"><div className="t">{p.name}</div><div className="d">{p.passKind === 'PERIOD' ? `월정액 · ${p.count}회 자유수강 · ${p.periodDays}일` : `${(() => { const c = s.courses.find((x) => x.id === p.courseId); return c ? courseTitle(s, c) + ' 전용' : '정규 수업 아무거나'; })()} · ${p.count}회 · ${p.periodDays}일`}{p.dropIn && ' · 원데이'}{off(p) && ' · 쉬는 중'}</div></div>
+            <div className="main"><div className="t">{p.name}</div><div className="d">{p.passKind === 'PERIOD' ? `월정액 · ${p.count}회 자유수강 · ${p.periodDays}일` : `${(() => { const c = s.courses.find((x) => x.id === p.courseId); if (c) return courseTitle(s, c) + ' 전용'; const cs = (p.courseIds ?? []).map((id) => s.courses.find((x) => x.id === id)).filter((x): x is NonNullable<typeof x> => !!x); return cs.length ? cs.map((x) => `${x.weekday.map((w) => '일월화수목금토'[w]).join('·')} ${courseTitle(s, x)}`).join(', ') + ' 전용' : '정규 수업 아무거나'; })()} · ${p.count}회 · ${p.periodDays}일`}{p.dropIn && ' · 원데이'}{off(p) && ' · 쉬는 중'}</div></div>
             <div className="right num">{maybeWon(p.price)}</div>
           </button>
         ))}
@@ -216,7 +216,7 @@ export default function Settings() {
               if (!confirm('이 수업을 지울까요? 시간표·목록·고르는 칸에서 사라져요. 지난 출석과 정산 기록은 남아요.')) return;
               void s.deleteCourse(edit.v.id).then((r) => {
                 if (r.ok) { setEdit(null); toast('수업을 지웠어요'); return; }
-                const names = s.products.filter((p) => p.courseId === edit.v.id && p.active !== false).map((p) => p.name).join(', ');
+                const names = s.products.filter((p) => (p.courseId === edit.v.id || p.courseIds?.includes(edit.v.id)) && p.active !== false).map((p) => p.name).join(', ');
                 toast(r.error === 'PRODUCTS' ? `이 수업에 묶인 상품(${names})이 있어요. 상품의 수업을 다른 수업으로 바꾸거나 상품을 쉬게 한 뒤 지워 주세요` : '지우지 못했어요');
               }, () => {});
             }}>수업 지우기</button>
@@ -227,7 +227,18 @@ export default function Settings() {
         <Sheet onClose={() => setEdit(null)} title={edit.v.name ? '상품 수정' : '상품 추가'}>
           <div className="field"><label>상품명 (키오스크와 동일하게)</label><input className="input" autoFocus value={edit.v.name} onChange={(e) => setEdit({ kind: 'product', v: { ...edit.v, name: e.target.value } })} /></div>
           <div className="field"><label>종류</label><div className="seg"><button aria-pressed={edit.v.passKind === 'COUNT'} onClick={() => setEdit({ kind: 'product', v: { ...edit.v, passKind: 'COUNT' } })}>회차권</button><button aria-pressed={edit.v.passKind === 'PERIOD'} onClick={() => setEdit({ kind: 'product', v: { ...edit.v, passKind: 'PERIOD', courseId: undefined, periodDays: 30 } })}>전문반 월정액</button></div></div>
-          {edit.v.passKind === 'COUNT' && <div className="field"><label>수업</label><select className="input" value={edit.v.courseId ?? ''} onChange={(e) => setEdit({ kind: 'product', v: { ...edit.v, courseId: e.target.value || undefined } })}><option value="">정규 수업 아무거나</option>{s.courses.filter((c) => c.kind === 'GENERAL' && (!off(c) || c.id === edit.v.courseId)).map((c) => <option key={c.id} value={c.id}>{courseTitle(s, c)} · {courseMeta(c)}</option>)}</select></div>}
+          {edit.v.passKind === 'COUNT' && (() => {
+            const multi = !edit.v.courseId && Array.isArray(edit.v.courseIds);
+            const picked = edit.v.courseIds ?? [];
+            const list = s.courses.filter((c) => c.kind === 'GENERAL' && (!off(c) || c.id === edit.v.courseId || picked.includes(c.id)));
+            return <div className="field"><label>수업</label>
+              <select className="input" value={multi ? '__multi' : edit.v.courseId ?? ''} onChange={(e) => { const x = e.target.value; setEdit({ kind: 'product', v: { ...edit.v, courseId: x && x !== '__multi' ? x : undefined, courseIds: x === '__multi' ? (edit.v.courseId ? [edit.v.courseId] : []) : undefined } }); }}>
+                <option value="">정규 수업 아무거나</option><option value="__multi">여러 수업 고르기</option>{list.map((c) => <option key={c.id} value={c.id}>{courseTitle(s, c)} · {courseMeta(c)}</option>)}
+              </select>
+              {multi && <div style={{ marginTop: 8 }}>{list.map((c) => <label key={c.id} className="sub" style={{ display: 'flex', gap: 8, alignItems: 'center', padding: '4px 0' }}><input type="checkbox" checked={picked.includes(c.id)} onChange={(e) => setEdit({ kind: 'product', v: { ...edit.v, courseIds: e.target.checked ? [...picked, c.id] : picked.filter((y) => y !== c.id) } })} />{c.weekday.map((w) => '일월화수목금토'[w]).join('·')} {courseTitle(s, c)} · {courseMeta(c)}</label>)}
+                <span className="hint">고른 수업에만 쓸 수 있어요. 하나도 안 고르면 정규 수업 아무거나로 저장돼요.</span></div>}
+            </div>;
+          })()}
           <div className="grid2">
             <div className="field"><label>{edit.v.passKind === 'PERIOD' ? '월 자유수강 횟수' : '회차'}</label><input className="input" inputMode="numeric" value={edit.v.count} onChange={(e) => setEdit({ kind: 'product', v: { ...edit.v, count: Number(e.target.value) || 0 } })} /></div>
             <div className="field"><label>유효 기간(일)</label><input className="input" inputMode="numeric" value={edit.v.periodDays} onChange={(e) => setEdit({ kind: 'product', v: { ...edit.v, periodDays: Number(e.target.value) || 0 } })} /></div>

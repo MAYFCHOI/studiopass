@@ -2,11 +2,17 @@
 import type { Db } from '../db.js';
 import { newId, nowIso, kstDate } from '../util.js';
 import { audit } from '../audit.js';
-export type PassRow = { id: string; kind: 'COUNT' | 'PERIOD'; course_id: string | null; remaining: number; total_count: number; valid_from: string; valid_to: string };
+export type PassRow = { id: string; kind: 'COUNT' | 'PERIOD'; course_id: string | null; course_ids?: string | null; remaining: number; total_count: number; valid_from: string; valid_to: string };
 export type AttendFail = 'UNKNOWN_MEMBER' | 'UNKNOWN_COURSE' | 'INACTIVE_COURSE' | 'ALREADY' | 'PRO_ONLY' | 'EMPTY' | 'EXPIRED' | 'NO_PASS';
 export type AttendResult = { ok: true; attendanceId: string; memberId: string; passId: string; remaining: number; total: number; validTo: string } | { ok: false; reason: AttendFail; memberId?: string; remaining?: number; total?: number; validTo?: string };
-const fits = (p: PassRow, c: { id: string; kind: string }) => (p.kind === 'PERIOD' ? true : c.kind === 'PRO' ? false : p.course_id ? p.course_id === c.id : true);
-const rank = (p: PassRow) => (p.kind === 'PERIOD' ? 2 : p.course_id ? 0 : 1);
+/** 회차권이 쓸 수 있는 수업. 수강권에 박힌 수업이 먼저, 없으면 상품에 고른 수업들(course_ids), 둘 다 없으면 [] = 정규 수업 아무거나 */
+const allowed = (p: PassRow): string[] => {
+  if (p.course_id) return [p.course_id];
+  try { const v = p.course_ids ? JSON.parse(p.course_ids) : []; return Array.isArray(v) ? v : []; } catch { return []; }
+};
+const fits = (p: PassRow, c: { id: string; kind: string }) => { if (p.kind === 'PERIOD') return true; if (c.kind === 'PRO') return false; const a = allowed(p); return a.length ? a.includes(c.id) : true; };
+const rank = (p: PassRow) => (p.kind === 'PERIOD' ? 2 : allowed(p).length ? 0 : 1);
+const PASS_COLS = 'p.id, p.kind, p.course_id, pr.course_ids, p.remaining, p.total_count, p.valid_from, p.valid_to';
 export function pickPass(passes: PassRow[], course: { id: string; kind: 'GENERAL' | 'PRO' }, today: string) {
   return passes.filter((p) => fits(p, course) && p.remaining > 0 && p.valid_from <= today && p.valid_to >= today)
     .sort((a, b) => rank(a) - rank(b) || a.valid_to.localeCompare(b.valid_to))[0];
@@ -21,7 +27,7 @@ export function attend(db: Db, a: { memberId: string; courseId: string; staffId:
     const prior = db.prepare('select p.remaining, p.total_count, p.valid_to from attendances a join passes p on p.id=a.pass_id where a.member_id=? and a.course_id=? and a.attended_on=? and a.cancelled_at is null').get(a.memberId, course.id, today) as { remaining: number; total_count: number; valid_to: string } | undefined;
     // A retried scan whose first response was lost still shows the remaining count.
     if (prior) return { ok: false, reason: 'ALREADY', memberId: a.memberId, remaining: prior.remaining, total: prior.total_count, validTo: prior.valid_to };
-    const passes = db.prepare('select id, kind, course_id, remaining, total_count, valid_from, valid_to from passes where member_id=?').all(a.memberId) as PassRow[];
+    const passes = db.prepare(`select ${PASS_COLS} from passes p left join products pr on pr.id=p.product_id where p.member_id=?`).all(a.memberId) as PassRow[];
     const p = pickPass(passes, course, today);
     if (!p) {
       const usable = passes.filter((x) => fits(x, course));
@@ -52,7 +58,7 @@ export function backfillAttendance(db: Db, a: { memberId: string; passId: string
     const course = db.prepare('select id, kind, instructor_id, weekday, start_time from courses where id=?').get(a.courseId) as { id: string; kind: 'GENERAL' | 'PRO'; instructor_id: string; weekday: number; start_time: string } | undefined;
     if (!course) return { ok: false as const, reason: 'UNKNOWN_COURSE' as const };
     if (new Date(a.date + 'T00:00:00Z').getUTCDay() !== course.weekday) return { ok: false as const, reason: 'WRONG_DAY' as const };
-    const p = db.prepare('select id, kind, course_id, remaining, total_count, valid_from, valid_to, adjusted_used from passes where id=? and member_id=?').get(a.passId, a.memberId) as (PassRow & { adjusted_used: number | null }) | undefined;
+    const p = db.prepare(`select ${PASS_COLS}, p.adjusted_used from passes p left join products pr on pr.id=p.product_id where p.id=? and p.member_id=?`).get(a.passId, a.memberId) as (PassRow & { adjusted_used: number | null }) | undefined;
     if (!p) return { ok: false as const, reason: 'UNKNOWN_PASS' as const };
     if (!fits(p, course)) return { ok: false as const, reason: 'NOT_FOR_COURSE' as const };
     const fromAdj = (p.adjusted_used ?? 0) > 0;

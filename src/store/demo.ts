@@ -76,13 +76,13 @@ export function createDemoStore(): UseBoundStore<StoreApi<Store>> {
           const t = today();
           const dupe = s.attendances.find((a) => !a.cancelledAt && a.memberId === memberId && a.courseId === courseId && dayjs(a.attendedAt).format('YYYY-MM-DD') === t);
           if (dupe) { const p = s.passes.find((x) => x.id === dupe.passId); return { ok: false, reason: 'ALREADY', member: who, remaining: p?.remaining, total: p?.totalCount, validTo: p?.validTo }; }
-          const candidates = activePassesOf(s.passes, memberId).filter((p) => passFits(p, course));
+          const candidates = activePassesOf(s.passes, memberId).filter((p) => passFits(p, course, s.products));
           // 가정: 이 수업 전용 회차권 → 정규 공통 회차권 → 전문반 자유수강권, 같은 순위는 만료 임박 순
-          const rank = (p: Pass) => (p.kind === 'PERIOD' ? 2 : p.courseId ? 0 : 1);
+          const rank = (p: Pass) => (p.kind === 'PERIOD' ? 2 : p.courseId || s.products.find((x) => x.id === p.productId)?.courseIds?.length ? 0 : 1);
           candidates.sort((a, b) => rank(a) - rank(b) || a.validTo.localeCompare(b.validTo));
           const pass = candidates[0];
           if (!pass) {
-            const expired = s.passes.filter((p) => p.memberId === memberId && passFits(p, course)).sort((a, b) => b.validTo.localeCompare(a.validTo))[0];
+            const expired = s.passes.filter((p) => p.memberId === memberId && passFits(p, course, s.products)).sort((a, b) => b.validTo.localeCompare(a.validTo))[0];
             return { ok: false, reason: expired ? (expired.remaining <= 0 ? 'EMPTY' : 'EXPIRED') : course.kind === 'PRO' ? 'PRO_ONLY' : 'NO_PASS', member: who };
           }
           const attendance: Attendance = { id: uid(), memberId, passId: pass.id, courseId, instructorId: course.instructorId, attendedAt: new Date().toISOString() };

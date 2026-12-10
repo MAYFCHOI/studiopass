@@ -58,6 +58,7 @@ export interface Product {
   id: string;
   name: string; // kiosk product name (matching key)
   courseId?: string; // undefined => 정규 수업 아무거나(COUNT) / 전부(PERIOD)
+  courseIds?: string[]; // 수업 둘 이상(월·수 같은 수업). courseId 가 비었을 때만 쓴다
   passKind: PassKind;
   count: number; // sessions or tickets per period
   periodDays: number; // validity days (COUNT: e.g. 60, PERIOD: 30)

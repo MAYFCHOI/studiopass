@@ -33,7 +33,7 @@ export const toCourse = (r: any, role: Role) => ({
   ...(owner(role) ? { settlementType: opt(r.settlement_type), ratioInstructor: opt(r.ratio_instructor), perSessionFee: opt(r.per_session_fee), bonusFrom: opt(r.bonus_from), bonusPerHead: opt(r.bonus_per_head) } : {}),
 });
 export const toProduct = (r: any, role: Role) => ({
-  id: r.id, name: r.name, courseId: opt(r.course_id), passKind: r.pass_kind, count: r.count, periodDays: r.period_days, active: !!r.active, dropIn: !!r.drop_in,
+  id: r.id, name: r.name, courseId: opt(r.course_id), ...(r.course_ids ? { courseIds: JSON.parse(r.course_ids) as string[] } : {}), passKind: r.pass_kind, count: r.count, periodDays: r.period_days, active: !!r.active, dropIn: !!r.drop_in,
   ...(owner(role) ? { price: r.price, attendBonus: opt(r.attend_bonus) } : {}),
 });
 export const toPass = (r: any, role: Role) => ({
