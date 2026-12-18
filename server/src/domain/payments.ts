@@ -58,8 +58,14 @@ function ratioAmounts(amount: number, parts: (ProductRow | undefined)[]) {
 export const passless = (p: Pick<ProductRow, 'drop_in'>) => !!p.drop_in;
 /** 결제로 만들 수강권: 묶음이면 정가 비율로 나눈 몫 중 수강권을 만드는 상품만(웜업 몫은 원데이 정산으로 간다). 찾는 상품이 없으면 null. */
 function passPlan(db: Db, name: string, amount: number): { prod: ProductRow; price: number }[] | null {
-  const many = splitProducts(db, name);
-  if (many) { const prices = comboAmounts(amount, many); return many.map((prod, i) => ({ prod, price: prices[i] })).filter((x) => !passless(x.prod)); }
+  const parts = comboParts(db, name);
+  // 묶음에 등록 안 된 상품(학원이 따로 관리하는 넘버스 클래스 등)이 섞여도 찾은 상품의 수강권은 만든다.
+  // 못 찾은 조각은 남는 돈을 나눈 몫만 가져가고 수강권은 없다. 하나도 못 찾았을 때만 이름 하나로 찾는다.
+  const exact = parts && !parts.every(Boolean) ? db.prepare('select 1 from products where active=1 and name=?').get(name) : null;
+  if (parts && !exact && parts.some(Boolean)) {
+    const prices = comboAmounts(amount, parts);
+    return parts.flatMap((prod, i) => (prod && !passless(prod) ? [{ prod, price: prices[i] }] : []));
+  }
   const prod = findProduct(db, name); if (!prod) return null;
   return passless(prod) ? [] : [{ prod, price: amount }];
 }

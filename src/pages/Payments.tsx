@@ -378,7 +378,7 @@ function ReviewSheet({ p, busy, run, onClose, go, onCancel }: { p: Payment; busy
   );
 }
 
-const METHODS: [PayMethod, string][] = [['CASH', '현금'], ['TRANSFER', '계좌이체'], ['OTHER', '기타']];
+const METHODS: [PayMethod, string][] = [['TRANSFER', '계좌이체'], ['CASH', '현금'], ['OTHER', '기타']];
 const METHOD_TEXT: Record<string, string> = Object.fromEntries(METHODS);
 
 /** 현금·이체처럼 키오스크 밖에서 받은 결제. 수강권 상품은 회원을 고르고, 원데이 상품은 손님 이름만 적어도 된다. */
@@ -386,7 +386,7 @@ function ManualPay({ onClose }: { onClose: () => void }) {
   const s = useStore();
   const live = s.members.filter((m) => !m.erased);
   const products = sellable(s).sort((a, b) => a.name.localeCompare(b.name));
-  const [method, setMethod] = useState<PayMethod>('CASH');
+  const [method, setMethod] = useState<PayMethod>('TRANSFER');
   const pct = s.instructorDiscountPct ?? 50;
   const [discount, setDiscount] = useState(false);
   const [productId, setProductId] = useState('');
